@@ -23,7 +23,7 @@ Windows x64 の配布 ZIP は公開後に [GitHub Releases](https://github.com/d
 
 ## リリースビルド
 
-`project.godot` のバージョンに対応するタグ（例 `v1.0.0`）を GitHub に送信すると、Actions が Windows x64 版をビルドし、配布 ZIP を GitHub Release の下書きに添付します。配布前に Windows で起動を確認し、下書きを公開します。ローカルのビルド成果物は `build/` に生成されます。
+`project.godot` のバージョンに対応するタグ（例 `v1.0.0`）を GitHub に送信すると、Actions が Windows x64 版をビルドし、配布 ZIP を GitHub Release の下書きに添付します。Actions の画面から既存タグを指定してビルドし直すこともできます。配布前に Windows で起動を確認し、下書きを公開します。ローカルのビルド成果物は `build/` に生成されます。
 
 ## Godot への書き出し
 
