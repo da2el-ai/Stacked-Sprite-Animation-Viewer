@@ -1,0 +1,9 @@
+.DS_Store
+local/
+.claude/settings.local.json
+.agents/settings.local.json
+CLAUDE.local.md
+AGENTS.local.md
+
+.godot/
+build/

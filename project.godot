@@ -1,0 +1,19 @@
+config_version=5
+
+[application]
+config/name="Stacked Sprite Animation Viewer"
+config/version="1.0.0"
+run/main_scene="res://src/main.tscn"
+config/icon="res://icon.svg"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+
+[display]
+window/size/viewport_width=624
+window/size/viewport_height=460
+window/stretch/mode="disabled"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.043, 0.067, 0.11, 1)
+
+textures/vram_compression/import_etc2_astc=true

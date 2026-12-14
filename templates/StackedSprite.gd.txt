@@ -1,0 +1,94 @@
+@tool
+extends Node2D
+
+@export var sheet: Texture2D:
+  set(value):
+    sheet = value
+    queue_redraw()
+@export var frame_size := Vector2i(32, 32):
+  set(value):
+    frame_size = value.max(Vector2i.ONE)
+    queue_redraw()
+@export_range(1, 4096, 1, "or_greater") var slice_count := 1:
+  set(value):
+    slice_count = maxi(1, value)
+    queue_redraw()
+@export_range(1, 4096, 1, "or_greater") var frame_count := 1:
+  set(value):
+    frame_count = maxi(1, value)
+    queue_redraw()
+@export_range(0, 4096, 1, "or_greater") var frame := 0:
+  set(value):
+    frame = clampi(value, 0, frame_count - 1)
+    queue_redraw()
+@export_range(0.0, 64.0, 0.1, "or_greater") var slice_spacing := 0.5:
+  set(value):
+    slice_spacing = maxf(0.0, value)
+    queue_redraw()
+@export_range(0.01, 1.0, 0.01) var squash := 1.0:
+  set(value):
+    squash = clampf(value, 0.01, 1.0)
+    queue_redraw()
+@export_range(0.0, 360.0, 0.1, "or_greater", "or_less") var rotation_deg := 0.0:
+  set(value):
+    rotation_deg = value
+    queue_redraw()
+@export_range(0.01, 16.0, 0.01, "or_greater") var sprite_scale := 1.0:
+  set(value):
+    sprite_scale = maxf(0.01, value)
+    queue_redraw()
+@export_range(1.0, 120.0, 0.1, "or_greater") var fps := 8.0
+@export var ping_pong := false
+@export var playing := true
+
+var _elapsed := 0.0
+var _direction := 1
+
+
+func _ready() -> void:
+  texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+
+
+func _process(delta: float) -> void:
+  if Engine.is_editor_hint() or not playing or frame_count < 2 or fps <= 0.0:
+    return
+  _elapsed += delta * fps
+  var steps := int(_elapsed)
+  if steps == 0:
+    return
+  _elapsed -= steps
+  if ping_pong:
+    var end := frame_count - 1
+    var period := end * 2
+    var offset := frame if _direction > 0 else period - frame
+    offset = posmod(offset + steps, period)
+    _direction = 1 if offset < end else -1
+    frame = offset if offset <= end else period - offset
+  else:
+    _direction = 1
+    frame = posmod(frame + steps, frame_count)
+
+
+func _draw() -> void:
+  if sheet == null:
+    return
+  var columns := floori(sheet.get_width() / float(frame_size.x))
+  var rows := floori(sheet.get_height() / float(frame_size.y))
+  if rows == 0 or columns == 0:
+    return
+  var row := clampi(frame, 0, mini(rows, frame_count) - 1)
+  var tile := Vector2(frame_size)
+  var destination := Rect2(-tile * 0.5, tile)
+  var angle := deg_to_rad(rotation_deg)
+  var cosine := cos(angle) * sprite_scale
+  var sine := sin(angle) * sprite_scale
+  var axis_x := Vector2(cosine, sine * squash)
+  var axis_y := Vector2(-sine, cosine * squash)
+
+  # ノードの原点を最下層の中心に置き、各層を上へずらす。
+  for layer in range(mini(columns, slice_count)):
+    var origin := Vector2(0.0, -roundf(layer * slice_spacing * sprite_scale))
+    draw_set_transform_matrix(Transform2D(axis_x, axis_y, origin))
+    var source := Rect2(Vector2(tile.x * layer, tile.y * row), tile)
+    draw_texture_rect_region(sheet, destination, source)
+  draw_set_transform_matrix(Transform2D.IDENTITY)

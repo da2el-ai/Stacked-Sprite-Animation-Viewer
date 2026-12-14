@@ -1,0 +1,42 @@
+#!/bin/bash
+set -eu
+
+# 呼び出し側の作業ディレクトリを基準に、ファイル引数を絶対パスへ変換する。
+root="$(cd -- "$(dirname -- "$0")" && pwd)"
+args=()
+while (( $# )); do
+  option="$1"
+  shift
+  args+=("$option")
+  case "$option" in
+    --image|--config|--out)
+      if (( $# )) && [[ "$1" != --* ]]; then
+        case "$1" in
+          /*|res://*|user://*|"") args+=("$1") ;;
+          *) args+=("$PWD/$1") ;;
+        esac
+        shift
+      fi
+      ;;
+  esac
+done
+
+# アプリ本体を直接起動し、ウィンドウを生成する前にヘッドレスモードを指定する。
+app="$root/build/Stacked Sprite Animation Viewer.app/Contents/MacOS/Stacked Sprite Animation Viewer"
+if [[ -z "${GODOT_BIN:-}" && -x "$app" ]]; then
+  exec "$app" --headless -- --render "${args[@]}"
+fi
+
+godot="${GODOT_BIN:-$(command -v godot || true)}"
+if [[ -z "$godot" ]] && command -v mdfind >/dev/null; then
+  bundle="$(mdfind 'kMDItemCFBundleIdentifier == "org.godotengine.godot"' | grep '/Godot.app$' | head -1)"
+  if [[ -n "$bundle" ]]; then godot="$bundle/Contents/MacOS/Godot"; fi
+fi
+if [[ -z "$godot" || ! -x "$godot" ]]; then
+  echo "Set GODOT_BIN to the Godot executable or build the macOS app." >&2
+  exit 1
+fi
+if [[ ! -f "$root/.godot/uid_cache.bin" ]]; then
+  "$godot" --headless --quiet --path "$root" --import
+fi
+exec "$godot" --headless --path "$root" -- --render "${args[@]}"

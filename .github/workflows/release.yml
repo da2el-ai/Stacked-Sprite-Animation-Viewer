@@ -1,0 +1,76 @@
+name: Windows x64 リリースビルド
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+jobs:
+  windows-x64:
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      GODOT_VERSION: '4.7.2'
+    steps:
+      - name: ソースを取得
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: タグと製品バージョンを確認
+        shell: bash
+        run: |
+          version="$(sed -n 's/^config\/version="\([^"]*\)"/\1/p' project.godot)"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || "$GITHUB_REF_NAME" != "v$version" ]]; then
+            printf '%s\n' 'タグと project.godot のバージョンが一致しません。' >&2
+            exit 1
+          fi
+
+      - name: Godot と書き出しテンプレートを用意
+        shell: bash
+        run: |
+          base="Godot_v${GODOT_VERSION}-stable"
+          url="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          dir="$RUNNER_TEMP/godot"
+          mkdir -p "$dir"
+          cd "$dir"
+          curl --fail --silent --show-error --location --retry 3 -O "$url/${base}_macos.universal.zip"
+          curl --fail --silent --show-error --location --retry 3 -O "$url/${base}_export_templates.tpz"
+          shasum -a 256 -c <<CHECKSUMS
+          c58a24e31d720be9d62f60cb5627c4e695fb72f21b0cfe1bc9ccaa9a3b3ba63e  ${base}_macos.universal.zip
+          f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011  ${base}_export_templates.tpz
+          CHECKSUMS
+          unzip -q "${base}_macos.universal.zip"
+          unzip -q "${base}_export_templates.tpz" 'templates/windows_release_x86_64*.exe' 'templates/version.txt'
+          template_dir="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$template_dir"
+          cp templates/* "$template_dir/"
+          printf 'GODOT_BIN=%s\n' "$dir/Godot.app/Contents/MacOS/Godot" >> "$GITHUB_ENV"
+
+      - name: Windows x64 の ZIP を作成
+        shell: bash
+        run: |
+          ./scripts/build-windows.sh
+          version="${GITHUB_REF_NAME#v}"
+          archive="build/Stacked-Sprite-Animation-Viewer-${version}-windows-x64.zip"
+          unzip -tq "$archive"
+
+      - name: リリースの下書きに添付
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          archive="build/Stacked-Sprite-Animation-Viewer-${version}-windows-x64.zip"
+          if draft="$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq '.isDraft')"; then
+            if [[ "$draft" != true ]]; then
+              printf '%s\n' '公開済みのリリースへの上書きは行いません。' >&2
+              exit 1
+            fi
+            gh release upload "$GITHUB_REF_NAME" "$archive" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$archive" --verify-tag --draft --title "$GITHUB_REF_NAME" --generate-notes
+          fi
