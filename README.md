@@ -22,7 +22,7 @@
 
 ## インストール方法
 
-[Releases](https://github.com/da2el-ai/Stacked-Sprite-Animation-Viewer-/releases) からお使いの OS に合わせたファイルをダウンロードしてください。
+[Releases](https://github.com/da2el-ai/Stacked-Sprite-Animation-Viewer/releases) からお使いの OS に合わせたファイルをダウンロードしてください。
 
 - **Windows x64**
   - ZIP を展開し、`StackedSpriteAnimationViewer.exe` を起動します。同梱の `.pck` と `sample/` は実行ファイルと同じフォルダに置きます。
