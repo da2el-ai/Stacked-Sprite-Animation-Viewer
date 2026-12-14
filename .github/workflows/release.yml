@@ -1,4 +1,4 @@
-name: Windows x64 リリースビルド
+name: デスクトップ版リリースビルド
 
 on:
   push:
@@ -10,17 +10,27 @@ on:
         description: ビルドする既存のタグ（例 v1.0.0）
         required: true
         type: string
+      platform:
+        description: 書き出すプラットフォーム
+        required: true
+        type: choice
+        default: all
+        options:
+          - all
+          - windows-x64
+          - macos-universal
 
 permissions:
   contents: write
 
 jobs:
-  windows-x64:
+  desktop:
     runs-on: macos-15
     timeout-minutes: 20
     env:
       GODOT_VERSION: '4.7.2'
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      TARGET_PLATFORM: ${{ inputs.platform || 'all' }}
     steps:
       - name: ソースを取得
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -52,18 +62,51 @@ jobs:
           f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011  ${base}_export_templates.tpz
           CHECKSUMS
           unzip -q "${base}_macos.universal.zip"
-          unzip -q "${base}_export_templates.tpz" 'templates/windows_release_x86_64*.exe' 'templates/version.txt'
+          templates=('templates/version.txt')
+          if [[ "$TARGET_PLATFORM" != macos-universal ]]; then
+            templates+=('templates/windows_release_x86_64*.exe')
+          fi
+          if [[ "$TARGET_PLATFORM" != windows-x64 ]]; then
+            templates+=('templates/macos.zip')
+          fi
+          unzip -q "${base}_export_templates.tpz" "${templates[@]}"
           template_dir="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable"
           mkdir -p "$template_dir"
           cp templates/* "$template_dir/"
           printf 'GODOT_BIN=%s\n' "$dir/Godot.app/Contents/MacOS/Godot" >> "$GITHUB_ENV"
 
       - name: Windows x64 の ZIP を作成
+        if: env.TARGET_PLATFORM != 'macos-universal'
         shell: bash
         run: |
           ./scripts/build-windows.sh
           version="${RELEASE_TAG#v}"
           archive="build/Stacked-Sprite-Animation-Viewer-${version}-windows-x64.zip"
+          unzip -tq "$archive"
+
+      - name: macOS Universal の ZIP を作成
+        if: env.TARGET_PLATFORM != 'windows-x64'
+        shell: bash
+        run: |
+          version="${RELEASE_TAG#v}"
+          app="$PWD/build/Stacked Sprite Animation Viewer.app"
+          archive="build/Stacked-Sprite-Animation-Viewer-${version}-macos-universal.zip"
+          mkdir -p build
+          "$GODOT_BIN" --headless --import
+          "$GODOT_BIN" --headless --export-release macOS "$app"
+
+          # 配布用の走行サンプルを、アプリの起動時に読む名前で同梱する。
+          samples="$app/Contents/Resources/samples"
+          mkdir -p "$samples"
+          cp sample/player_sheet.png "$samples/player_03_sheet.png"
+          codesign --force --sign - "$app"
+          codesign --verify --strict "$app"
+          binary="$app/Contents/MacOS/Stacked Sprite Animation Viewer"
+          archs=" $(lipo -archs "$binary") "
+          [[ "$archs" == *" arm64 "* && "$archs" == *" x86_64 "* ]]
+          "$binary" --headless -- --render --image "$samples/player_03_sheet.png" --out "$RUNNER_TEMP/macos-preview.png"
+          test -s "$RUNNER_TEMP/macos-preview.png"
+          ditto -c -k --keepParent "$app" "$archive"
           unzip -tq "$archive"
 
       - name: リリースの下書きに添付
@@ -72,13 +115,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${RELEASE_TAG#v}"
-          archive="build/Stacked-Sprite-Animation-Viewer-${version}-windows-x64.zip"
+          archives=()
+          if [[ "$TARGET_PLATFORM" != macos-universal ]]; then
+            archives+=("build/Stacked-Sprite-Animation-Viewer-${version}-windows-x64.zip")
+          fi
+          if [[ "$TARGET_PLATFORM" != windows-x64 ]]; then
+            archives+=("build/Stacked-Sprite-Animation-Viewer-${version}-macos-universal.zip")
+          fi
           if draft="$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft')"; then
             if [[ "$draft" != true ]]; then
               printf '%s\n' '公開済みのリリースへの上書きは行いません。' >&2
               exit 1
             fi
-            gh release upload "$RELEASE_TAG" "$archive" --clobber
+            gh release upload "$RELEASE_TAG" "${archives[@]}" --clobber
           else
-            gh release create "$RELEASE_TAG" "$archive" --verify-tag --draft --title "$RELEASE_TAG" --generate-notes
+            gh release create "$RELEASE_TAG" "${archives[@]}" --verify-tag --draft --title "$RELEASE_TAG" --generate-notes
           fi
