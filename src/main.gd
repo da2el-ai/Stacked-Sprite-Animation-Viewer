@@ -44,6 +44,7 @@ var pending_append := false
 var retry_path := ""
 var layout: MarginContainer
 var action_list: ItemList
+var action_menu: PopupMenu
 var play_button: Button
 var frame_label: Label
 var timeline: HSlider
@@ -188,6 +189,10 @@ func _build() -> void:
   action_list.custom_minimum_size.y = 85
   action_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
   action_list.item_selected.connect(_select)
+  action_list.gui_input.connect(_action_menu_input)
+  action_menu = PopupMenu.new()
+  action_menu.id_pressed.connect(_delete_action)
+  add_child(action_menu)
   side.add_child(action_list)
   side.add_child(_caption("Drop PNGs here to add actions", 12))
 
@@ -285,12 +290,31 @@ func _preview_menu_input(event: InputEvent) -> void:
   if slice_dialog.visible or not pending_export.is_empty():
     return
   export_menu.set_item_disabled(0, preview.current < 0)
-  export_menu.reset_size()
+  _popup_at_mouse(export_menu)
+  preview.accept_event()
+
+
+func _action_menu_input(event: InputEvent) -> void:
+  if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_RIGHT or not event.pressed:
+    return
+  if slice_dialog.visible or not pending_export.is_empty():
+    return
+  var index := action_list.get_item_at_position(event.position, true)
+  if index < 0:
+    return
+  # 選択を変えず、右クリックした行の番号をメニューに渡す。
+  action_menu.clear()
+  action_menu.add_item("Delete Action", index)
+  _popup_at_mouse(action_menu)
+  action_list.accept_event()
+
+
+func _popup_at_mouse(menu: PopupMenu) -> void:
+  menu.reset_size()
   var position := Vector2i(get_viewport().get_mouse_position())
   if not get_window().gui_embed_subwindows:
     position += get_window().position
-  export_menu.popup(Rect2i(position, Vector2i.ZERO))
-  preview.accept_event()
+  menu.popup(Rect2i(position, Vector2i.ZERO))
 
 
 func _open_export_folder() -> void:
@@ -533,6 +557,17 @@ func _refresh_list() -> void:
     action_list.add_item("%s  ·  %d %s" % [action["name"], count, "frame" if count == 1 else "frames"])
   if preview.current >= 0:
     action_list.select(preview.current)
+    action_list.ensure_current_is_visible()
+
+
+func _delete_action(index: int) -> void:
+  var deleting_current: bool = index == preview.current
+  preview.delete_action(index)
+  if preview.current < 0:
+    notice_time = 0.0
+  elif deleting_current:
+    _apply_export_playback()
+  _refresh_list()
 
 
 func _action_frames(action: Dictionary) -> int:
@@ -586,11 +621,20 @@ func _input(event: InputEvent) -> void:
     return
   if event.keycode not in [KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN]:
     return
-  if event.alt_pressed or event.ctrl_pressed or event.meta_pressed:
+  if event.alt_pressed or action_menu.visible:
     return
   if get_viewport().gui_get_focus_owner() is LineEdit:
     return
   if slice_dialog.visible or mode.get_popup().visible or export_menu.visible or not pending_export.is_empty():
+    return
+  if event.ctrl_pressed or event.meta_pressed:
+    if event.shift_pressed or event.keycode not in [KEY_UP, KEY_DOWN]:
+      return
+    var index: int = preview.current + (-1 if event.keycode == KEY_UP else 1)
+    if index >= 0 and index < preview.actions.size():
+      _select(index)
+      action_list.ensure_current_is_visible()
+    get_viewport().set_input_as_handled()
     return
   if event.keycode in [KEY_UP, KEY_DOWN]:
     preview.adjust_sprite_zoom(1 if event.keycode == KEY_UP else -1)
@@ -659,7 +703,7 @@ func _files_dropped(paths: PackedStringArray) -> void:
 
 
 func _drop_at(paths: PackedStringArray, mouse: Vector2) -> void:
-  if slice_dialog.visible or export_menu.visible or not pending_export.is_empty():
+  if slice_dialog.visible or export_menu.visible or action_menu.visible or not pending_export.is_empty():
     return
   var append := not is_mini and action_list.get_global_rect().has_point(mouse)
   if not append and not preview_panel.get_global_rect().has_point(mouse):

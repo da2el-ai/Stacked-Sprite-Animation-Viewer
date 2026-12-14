@@ -39,6 +39,8 @@ var auto_rotate := false
 var angle_deg := DEFAULT_ANGLE:
   set(value):
     angle_deg = fposmod(value, 360.0)
+    if current >= 0:
+      actions[current]["angle"] = angle_deg
     queue_redraw()
 
 var _elapsed := 0.0
@@ -141,6 +143,19 @@ func select_action(index: int) -> void:
   angle_deg = actions[index]["angle"]
   _elapsed = 0.0
   _direction = 1
+
+
+func delete_action(index: int) -> void:
+  if index < 0 or index >= actions.size():
+    return
+  actions.remove_at(index)
+  if actions.is_empty():
+    reset_all()
+  elif index == current:
+    select_action(mini(index, actions.size() - 1))
+  elif index < current:
+    # 表示中のコマと再生位置はそのままにする。
+    current -= 1
 
 
 func reset_all() -> void:
